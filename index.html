@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>💖 满屏绚丽动态爱心</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #060C22; overflow: hidden; font-family: 'PingFang SC','Microsoft YaHei',sans-serif; }
+canvas { display: block; }
+#overlay {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  z-index: 10; pointer-events: none;
+}
+#title {
+  color: #fff; font-size: 28px; font-weight: bold;
+  text-shadow: 0 0 20px #FF69B4, 0 0 40px #FF69B4, 0 0 60px #FF69B4;
+  opacity: 0; animation: fadeIn 2s ease forwards 0.5s;
+  margin-bottom: 8px;
+}
+#subtitle {
+  color: #B0B8D1; font-size: 15px; font-style: italic;
+  opacity: 0; animation: fadeIn 2s ease forwards 1.5s;
+}
+#bottom-text {
+  position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+  color: rgba(176,184,209,0.6); font-size: 12px;
+  opacity: 0; animation: fadeIn 2s ease forwards 2.5s;
+}
+@keyframes fadeIn { to { opacity: 1; } }
+
+/* 输入界面 */
+#input-panel {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: #060C22; z-index: 100;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 1s ease;
+}
+#input-panel.hidden { opacity: 0; pointer-events: none; }
+#input-panel h1 { color: #FF69B4; font-size: 32px; margin-bottom: 8px; }
+#input-panel p { color: #B0B8D1; font-size: 14px; margin-bottom: 30px; }
+#input-panel input {
+  width: 280px; padding: 12px 16px; margin: 8px 0;
+  border: 1px solid rgba(255,105,180,0.3); border-radius: 25px;
+  background: rgba(255,105,180,0.08); color: #fff; font-size: 15px;
+  outline: none; text-align: center;
+}
+#input-panel input::placeholder { color: rgba(255,255,255,0.3); }
+#input-panel input:focus { border-color: #FF69B4; background: rgba(255,105,180,0.12); }
+#start-btn {
+  margin-top: 20px; padding: 14px 48px;
+  background: linear-gradient(135deg, #FF69B4, #FF1493);
+  border: none; border-radius: 25px; color: #fff;
+  font-size: 16px; font-weight: bold; cursor: pointer;
+  box-shadow: 0 0 30px rgba(255,105,180,0.4);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+#start-btn:hover { transform: scale(1.05); box-shadow: 0 0 50px rgba(255,105,180,0.6); }
+</style>
+</head>
+<body>
+
+<div id="input-panel">
+  <h1>💖 动态爱心</h1>
+  <p>输入TA的名字，生成专属爱心</p>
+  <input type="text" id="nameInput" placeholder="输入对方名字（默认：最爱的人）">
+  <input type="text" id="wordsInput" placeholder="自定义情话，逗号分隔（可选）">
+  <button id="start-btn" onclick="startAnimation()">启动爱心 💗</button>
+</div>
+
+<canvas id="canvas"></canvas>
+<div id="overlay">
+  <div id="title"></div>
+  <div id="subtitle">Every word is my heartbeat for you 💗</div>
+</div>
+<div id="bottom-text"></div>
+
+<script>
+const DEFAULT_WORDS = [
+  "我爱你","想你","念你","等你","陪你","守护你","珍惜你","拥抱你","靠近你","温暖你",
+  "喜欢你","惦记你","牵挂你","心疼你","在乎你","永远爱你","只为你","因你而在","你是我的光","陪你到老",
+  "不分离","心归你","余生是你","眼里只有你","无可替代","一辈子的承诺","如初见","深情不及久伴","愿你安好","余生皆你",
+  "此生唯一","繁花似你","山河是你","星河不及你","梦中人","只钟情你","为你而来","心心相印","执子之手","与你白头",
+  "相思入骨","入目无他人","满眼皆是你","弱水三千只取一瓢"
+];
+
+let WORDS = DEFAULT_WORDS;
+let targetName = "最爱的人";
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy;
+let frame = 0;
+let breathScale = 1.0;
+let breathDir = 0.003;
+let particles = [];
+let butterflies = [];
+let meteors = [];
+let bgStars = [];
+let orbitWords = [];
+let running = false;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cx = W / 2;
+  cy = H / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Color utils ---
+function hsl(h, s=1.0, l=0.5) {
+  h %= 360;
+  const c = (1 - Math.abs(2*l - 1)) * s;
+  const x = c * (1 - Math.abs((h/60)%2 - 1));
+  const m = l - c/2;
+  let r,g,b;
+  if(h<60){r=c;g=x;b=0}else if(h<120){r=x;g=c;b=0}else if(h<180){r=0;g=c;b=x}
+  else if(h<240){r=0;g=x;b=c}else if(h<300){r=x;g=0;b=c}else{r=c;g=0;b=x}
+  return `rgb(${Math.round((r+m)*255)},${Math.round((g+m)*255)},${Math.round((b+m)*255)})`;
+}
+
+function rpink() {
+  return hsl(330 + Math.random()*45, 0.7 + Math.random()*0.3, 0.55 + Math.random()*0.33);
+}
+
+function lerpColor(c1, c2, t) {
+  // parse rgb
+  const p = s => { const m = s.match(/\d+/g); return m ? m.map(Number) : [0,0,0]; };
+  const [r1,g1,b1] = p(c1), [r2,g2,b2] = p(c2);
+  const cl = (a,b) => Math.round(Math.min(255, Math.max(0, a + (b - a) * t)));
+  return `rgb(${cl(r1,r2)},${cl(g1,g2)},${cl(b1,b2)})`;
+}
+
+// --- Heart parametric ---
+function heartXY(theta) {
+  const x = 16 * Math.sin(theta) ** 3;
+  const y = 13*Math.cos(theta) - 5*Math.cos(2*theta) - 2*Math.cos(3*theta) - Math.cos(4*theta);
+  return [x, y];
+}
+
+// --- Scale ---
+function getScale() {
+  return Math.min(W, H) / 750;
+}
+
+// --- Background Stars ---
+function initBgStars() {
+  bgStars = [];
+  for (let i = 0; i < 200; i++) {
+    bgStars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      sz: 0.5 + Math.random() * 2.5,
+      sp: 0.03 + Math.random() * 0.07,
+      ph: Math.random() * 6.28,
+      c: ['#FFC0D9','#FFE0EC','#FFD1DC','#FFF0F5','#E8D5E0'][Math.floor(Math.random()*5)],
+      dr: 0.05 + Math.random() * 0.25
+    });
+  }
+}
+
+function drawBgStars() {
+  for (const s of bgStars) {
+    s.y -= s.dr;
+    if (s.y < -10) { s.y = H + 10; s.x = Math.random() * W; }
+    const tw = 0.5 + 0.5 * Math.sin(frame * s.sp + s.ph);
+    const sz = s.sz * (0.4 + tw * 0.8);
+    ctx.globalAlpha = 0.3 + tw * 0.7;
+    ctx.fillStyle = s.c;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, sz, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// --- Meteors ---
+function initMeteors() {
+  meteors = [];
+  for (let i = 0; i < 5; i++) meteors.push({ x:0, y:0, vx:0, vy:0, life:0, maxl:0, sz:0, active:false });
+}
+function resetMeteor(m) {
+  m.x = Math.random() * W; m.y = Math.random() * H * 0.3;
+  m.vx = -1 - Math.random()*2; m.vy = -2 - Math.random()*2;
+  m.life = 20 + Math.random()*30; m.maxl = m.life;
+  m.sz = 1 + Math.random()*1.5; m.active = false;
+}
+function updateMeteors() {
+  for (const m of meteors) {
+    if (!m.active) { if (Math.random() < 0.003) resetMeteor(m), m.active = true; continue; }
+    m.x += m.vx; m.y += m.vy; m.life--;
+    if (m.life <= 0) { resetMeteor(m); continue; }
+    const al = m.life / m.maxl;
+    ctx.strokeStyle = lerpColor('rgb(6,12,34)', 'rgb(255,255,255)', al * 0.8);
+    ctx.lineWidth = m.sz * al;
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x - m.vx * 15 * al * 0.3, m.y - m.vy * 15 * al * 0.3);
+    ctx.stroke();
+  }
+}
+
+// --- Glow ---
+function drawGlow(bs) {
+  const layers = [
+    [1.50, 'rgb(13,0,4)'], [1.42, 'rgb(26,0,8)'], [1.35, 'rgb(45,0,16)'],
+    [1.28, 'rgb(74,0,32)'], [1.22, 'rgb(107,0,48)'], [1.16, 'rgb(139,0,64)'],
+    [1.10, 'rgb(170,16,85)']
+  ];
+  for (const [gs, gc] of layers) {
+    ctx.fillStyle = gc;
+    ctx.beginPath();
+    for (let i = 0; i <= 628; i += 5) {
+      const [hx, hy] = heartXY(i / 100);
+      const px = cx + hx * bs * gs, py = cy - hy * bs * gs;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+// --- Halo ---
+function drawHalo(bs) {
+  const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(frame * 0.04));
+  ctx.strokeStyle = lerpColor('rgb(6,12,34)', 'rgb(255,105,180)', pulse * 0.4);
+  ctx.lineWidth = 1.5 + pulse;
+  ctx.beginPath();
+  for (let i = 0; i <= 628; i += 3) {
+    const [hx, hy] = heartXY(i / 100);
+    const px = cx + hx * bs * 1.03, py = cy - hy * bs * 1.03;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.stroke();
+
+  // Wave
+  const wp = (frame % 180) / 180;
+  if (wp < 0.7) {
+    const ws = 1.05 + wp * 0.3;
+    const wa = 1.0 - wp / 0.7;
+    ctx.strokeStyle = lerpColor('rgb(6,12,34)', 'rgb(255,133,200)', wa * 0.3);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= 628; i += 4) {
+      const [hx, hy] = heartXY(i / 100);
+      const px = cx + hx * bs * ws, py = cy - hy * bs * ws;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.stroke();
+  }
+}
+
+// --- Main Heart ---
+function drawMainHeart(bs) {
+  // Dark inner fill
+  ctx.fillStyle = 'rgb(8,0,18)';
+  ctx.beginPath();
+  for (let i = 0; i <= 628; i += 5) {
+    const [hx, hy] = heartXY(i / 100);
+    const px = cx + hx * bs + 4, py = cy - (hy * bs - 5);
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+
+  // Gradient layers
+  const grads = [
+    [1.00, 350, 0.95, 0.30], [0.96, 348, 0.92, 0.35],
+    [0.90, 345, 0.93, 0.40], [0.83, 342, 0.95, 0.46],
+    [0.74, 340, 0.96, 0.52], [0.63, 338, 0.97, 0.58],
+    [0.50, 335, 0.98, 0.65], [0.36, 332, 1.00, 0.74]
+  ];
+  for (const [sc, hu, sa, li] of grads) {
+    ctx.fillStyle = hsl(hu, sa, li);
+    ctx.beginPath();
+    for (let i = 0; i <= 628; i += 4) {
+      const [hx, hy] = heartXY(i / 100);
+      const px = cx + hx * bs * sc, py = cy - hy * bs * sc;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Highlight
+  ctx.fillStyle = hsl(330, 0.35, 0.90);
+  ctx.beginPath();
+  for (let i = 0; i <= 220; i += 4) {
+    const [hx, hy] = heartXY(i / 100);
+    const px = cx + hx * bs * 0.55 - 20, py = cy - (hy * bs * 0.55 + 14);
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+
+  // Sparkle dots on heart
+  const rng = (seed) => { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; };
+  const rand = rng(42);
+  for (let i = 0; i < 25; i++) {
+    const th = rand() * 6.28;
+    const [hx, hy] = heartXY(th);
+    const r = 0.2 + rand() * 0.5;
+    const sx = cx + hx * bs * r + (rand() - 0.5) * 10;
+    const sy = cy - hy * bs * r + (rand() - 0.5) * 10;
+    const twinkle = 0.5 + 0.5 * Math.sin(frame * 0.08 + th * 3);
+    const starSz = Math.max(1, 2.5 * twinkle * bs / 1.3);
+    ctx.fillStyle = lerpColor(hsl(345, 0.9, 0.5), 'rgb(255,255,255)', twinkle * 0.8);
+    ctx.beginPath();
+    ctx.arc(sx, sy, starSz, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// --- Mini Heart ---
+function drawMiniHeart(x, y, size, color) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.translate(x, y);
+  ctx.beginPath();
+  const s = size;
+  ctx.moveTo(0, s * 0.3);
+  ctx.bezierCurveTo(-s, -s * 0.3, -s * 0.5, -s, 0, -s * 0.4);
+  ctx.bezierCurveTo(s * 0.5, -s, s, -s * 0.3, 0, s * 0.3);
+  ctx.fill();
+  ctx.restore();
+}
+
+// --- Particles ---
+function spawnRain(n=1) {
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x: Math.random() * W, y: H + 20,
+      vx: (Math.random()-0.5)*0.6, vy: -(0.5 + Math.random()*1.5),
+      color: rpink(), size: 3 + Math.random()*5,
+      life: 200 + Math.random()*200, maxl: 0, kind: 'h', age: 0, w: Math.random()*6.28
+    });
+    particles[particles.length-1].maxl = particles[particles.length-1].life;
+  }
+}
+
+function spawnRise(n=1) {
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x: cx + (Math.random()-0.5)*400, y: cy + 380 + Math.random()*50,
+      vx: (Math.random()-0.5)*0.6, vy: 0.3 + Math.random()*0.5,
+      color: rpink(), size: 2 + Math.random()*3,
+      life: 150 + Math.random()*130, maxl: 0, kind: 'r', age: 0, w: Math.random()*6.28
+    });
+    particles[particles.length-1].maxl = particles[particles.length-1].life;
+  }
+}
+
+function spawnTrail(bs) {
+  for (let i = 0; i < 2; i++) {
+    const th = Math.random() * 6.28;
+    const [hx, hy] = heartXY(th);
+    particles.push({
+      x: cx + hx * bs, y: cy - hy * bs,
+      vx: (Math.random()-0.5)*0.6, vy: 0.2 + Math.random()*0.6,
+      color: rpink(), size: 1 + Math.random()*2,
+      life: 25 + Math.random()*30, maxl: 0, kind: 't', age: 0, w: Math.random()*6.28
+    });
+    particles[particles.length-1].maxl = particles[particles.length-1].life;
+  }
+}
+
+function burstHeart(cx2, cy2, n=18) {
+  for (let i = 0; i < n; i++) {
+    const th = Math.random() * 6.28;
+    const [hx, hy] = heartXY(th);
+    const sp = 1.2 + Math.random() * 2.3;
+    particles.push({
+      x: cx2, y: cy2,
+      vx: hx * 0.03 * sp, vy: -hy * 0.03 * sp,
+      color: rpink(), size: 2 + Math.random()*3,
+      life: 35 + Math.random()*45, maxl: 0, kind: 'h', age: 0, w: Math.random()*6.28
+    });
+    particles[particles.length-1].maxl = particles[particles.length-1].life;
+  }
+}
+
+function burstSpark(cx2, cy2, n=6) {
+  const cols = ['rgb(255,255,255)','rgb(255,215,0)','rgb(255,105,180)','rgb(255,236,240)'];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28;
+    const sp = 0.4 + Math.random() * 1.4;
+    particles.push({
+      x: cx2 + (Math.random()-0.5)*10, y: cy2 + (Math.random()-0.5)*10,
+      vx: Math.cos(a)*sp, vy: Math.sin(a)*sp,
+      color: cols[Math.floor(Math.random()*4)], size: 1 + Math.random()*1.5,
+      life: 12 + Math.random()*28, maxl: 0, kind: 's', age: 0, w: Math.random()*6.28
+    });
+    particles[particles.length-1].maxl = particles[particles.length-1].life;
+  }
+}
+
+function updateParticles() {
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy; p.life--; p.age++; p.w += 0.1;
+    if (p.kind === 'h') { p.vy += 0.003; p.vx = Math.sin(p.w) * 0.3; }
+    else if (p.kind === 's') { p.vy += 0.01; p.vx *= 0.99; p.vy *= 0.99; }
+    else if (p.kind === 'r') { p.vy -= 0.005; p.vx = Math.sin(p.w) * 0.4; }
+    else if (p.kind === 't') { p.vy += 0.008; p.vx *= 0.98; p.vy *= 0.98; }
+  }
+  particles = particles.filter(p => p.life > 0);
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const al = Math.max(0, p.life / p.maxl);
+    const sz = p.size * al;
+    const c = lerpColor('rgb(6,12,34)', p.color, al);
+    if (p.kind === 'h' || p.kind === 'r') {
+      drawMiniHeart(p.x, p.y, sz * 0.8, c);
+    } else {
+      ctx.fillStyle = lerpColor('rgb(6,12,34)', p.color, 0.15 * al);
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, sz + 1), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, sz), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+// --- Butterflies ---
+function initButterflies() {
+  butterflies = [];
+  for (let i = 0; i < 6; i++) {
+    butterflies.push({
+      x: 0, y: 0,
+      cx: (Math.random()-0.5)*400, cy: (Math.random()-0.5)*200,
+      angle: Math.random()*6.28, speed: 0.4+Math.random()*0.6,
+      flap: 0, flapSpeed: 0.15+Math.random()*0.15,
+      color: ['#FF69B4','#FF85C8','#FFA6D5','#FFC0E8'][Math.floor(Math.random()*4)],
+      size: 5+Math.random()*5, drift: 0.002+Math.random()*0.006
+    });
+  }
+}
+
+function drawButterflies() {
+  for (const b of butterflies) {
+    b.flap += b.flapSpeed; b.angle += b.drift;
+    b.x = cx + b.cx + Math.sin(b.angle) * 180 + Math.sin(b.angle*3) * 30;
+    b.y = cy + b.cy + Math.cos(b.angle*2) * 100 + Math.sin(frame*0.02) * 20;
+    const s = b.size;
+    const fo = Math.sin(b.flap) * 0.4;
+    ctx.fillStyle = b.color;
+    // Left wing
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.quadraticCurveTo(b.x - s*(1+fo), b.y - s*0.5, b.x - s*1.2, b.y + s*0.8);
+    ctx.quadraticCurveTo(b.x - s*0.5, b.y + s*0.3, b.x, b.y);
+    ctx.fill();
+    // Right wing
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.quadraticCurveTo(b.x + s*(1+fo), b.y - s*0.5, b.x + s*1.2, b.y + s*0.8);
+    ctx.quadraticCurveTo(b.x + s*0.5, b.y + s*0.3, b.x, b.y);
+    ctx.fill();
+    // Body dot
+    ctx.fillStyle = 'rgb(255,255,255)';
+    ctx.beginPath(); ctx.arc(b.x, b.y, 1.5, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+// --- Orbit Text ---
+function initOrbitWords() {
+  orbitWords = [];
+  const n = Math.min(WORDS.length, 18);
+  for (let i = 0; i < n; i++) {
+    const th = 6.28 * i / n;
+    orbitWords.push({ base_th: th, word: WORDS[i % WORDS.length], color: rpink(), font: 10 + Math.floor(Math.random()*5) });
+  }
+}
+
+function drawText(bs) {
+  // Title
+  const gi = 0.6 + 0.4 * Math.sin(frame * 0.04);
+  const titleAlpha = Math.min(1, frame * 0.005);
+  ctx.save();
+  ctx.globalAlpha = titleAlpha * gi;
+  ctx.fillStyle = 'rgb(255,105,180)';
+  ctx.font = `bold ${Math.round(24 * getScale())}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(`💌 To ${targetName}`, cx, cy - 340 * getScale() - 10);
+  ctx.fillStyle = 'rgb(255,255,255)';
+  ctx.fillText(`💌 To ${targetName}`, cx, cy - 340 * getScale() - 12);
+  ctx.restore();
+
+  // Orbit words
+  const orbitOffset = frame * 0.006;
+  const al = Math.min(1, frame * 0.005);
+  for (const ow of orbitWords) {
+    const th = ow.base_th + orbitOffset;
+    const [hx, hy] = heartXY(th);
+    const dist = 1.25 + Math.sin(frame * 0.02 + ow.base_th) * 0.05;
+    let wx = cx + hx * bs * dist + Math.sin(frame * 0.025 + ow.base_th * 2) * 3;
+    let wy = cy - hy * bs * dist + Math.cos(frame * 0.02 + ow.base_th * 3) * 2;
+    const bright = 0.6 + 0.4 * Math.sin(frame * 0.03 + ow.base_th);
+    ctx.save();
+    ctx.globalAlpha = al * bright;
+    ctx.fillStyle = lerpColor('rgb(6,12,34)', ow.color, 1);
+    ctx.font = `bold ${ow.font}px "PingFang SC","Microsoft YaHei",sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(ow.word, wx, wy);
+    ctx.restore();
+  }
+
+  // Center word
+  const cw = WORDS[Math.floor(frame / 120) % WORDS.length];
+  const ca = 0.7 + 0.3 * Math.sin(frame * 0.05);
+  ctx.save();
+  ctx.globalAlpha = ca * al;
+  ctx.fillStyle = hsl(345, 0.9, 0.5 + ca * 0.42);
+  ctx.font = `bold ${Math.round(20 * getScale())}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(cw, cx, cy + 8);
+  ctx.restore();
+}
+
+// --- Main Loop ---
+let burstCd = 0;
+
+function animate() {
+  if (!running) return;
+  ctx.fillStyle = 'rgb(6,12,34)';
+  ctx.fillRect(0, 0, W, H);
+
+  const baseScale = getScale() * 18;
+  const bs = baseScale * breathScale;
+
+  drawBgStars();
+  updateMeteors();
+  drawGlow(bs);
+  drawHalo(bs);
+  drawMainHeart(bs);
+  drawButterflies();
+
+  if (frame % 3 === 0) spawnRain(1);
+  if (frame % 8 === 0) spawnRise(1);
+  if (frame % 5 === 0) spawnTrail(bs);
+
+  burstCd--;
+  if (burstCd <= 0) {
+    burstHeart(cx, cy, 18);
+    burstSpark(cx, cy - 55 * getScale(), 6);
+    burstCd = 80 + Math.floor(Math.random() * 70);
+  }
+
+  updateParticles();
+  drawParticles();
+  drawText(bs);
+
+  breathScale += breathDir;
+  if (breathScale >= 1.10 || breathScale <= 0.88) breathDir *= -1;
+
+  frame++;
+  requestAnimationFrame(animate);
+}
+
+// --- Start ---
+function startAnimation() {
+  const nameVal = document.getElementById('nameInput').value.trim();
+  const wordsVal = document.getElementById('wordsInput').value.trim();
+
+  if (nameVal) targetName = nameVal;
+  if (wordsVal) {
+    const uw = wordsVal.split(',').map(w => w.trim()).filter(w => w);
+    if (uw.length > 0) {
+      while (uw.length < 60) uw.push(...uw);
+      WORDS = uw.slice(0, 60);
+    }
+  }
+
+  document.getElementById('input-panel').classList.add('hidden');
+
+  // Update bottom text
+  const now = new Date();
+  const dateStr = `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  document.getElementById('bottom-text').textContent = dateStr;
+
+  initBgStars();
+  initMeteors();
+  initButterflies();
+  initOrbitWords();
+
+  running = true;
+  animate();
+}
+</script>
+</body>
+</html>
